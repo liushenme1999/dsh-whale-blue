@@ -97,6 +97,8 @@ Every choice is written back into the managed block of the profile's `cordis.pat
 
 Below the colours, from 1.6.0, the form has a 「版本更新」 block:
 
+![Version update: running version, 检查更新, the version field and the 更新到该版本 button](docs/plugin-update.png)
+
 - **检查更新**, next to the running `当前版本 vX.Y.Z`, reads this repository's release tags from GitHub (plain git tags such as `v1.6.0`) and answers either 「已是最新版本」 or 「发现新版本 vX」.
 - Type a version in the field (after a check the known ones are offered as a list) and press **更新到该版本**: the plugin runs pnpm in the current profile and swaps the bundle for that tag (`github:liushenme1999/dsh-whale-blue#vX.Y.Z`). The new code starts after a **DSH restart**; the version on the card follows.
 - Newer versions as well as older tags (say `1.4.1`) can be chosen. Only versions tagged `vX.Y.Z` are listed, from `1.3.0` on (the first release that is installable as a bundle).

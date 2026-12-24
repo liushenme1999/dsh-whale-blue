@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import vm from 'node:vm'
 import { readAsarFile, replaceAsarFile } from '../lib/asar.mjs'
 import { normalizeColor, whaleCss } from '../lib/css.mjs'
-import { paintWelcomeMark } from '../lib/desktop.mjs'
+import { desktopStatus, paintWelcomeMark, patchDesktopAssets, recolorIcon } from '../lib/desktop.mjs'
 import { decodeIco, encodeIco, transformIco } from '../lib/ico.mjs'
 import { decodePng, encodePng } from '../lib/png.mjs'
 import { hasPluginRow, installPluginRow, pluginDir, readPluginRow, removePluginRow, selectsBundle } from '../lib/profile.mjs'
@@ -26,6 +26,64 @@ function sampleImage(width = 4, height = 3) {
   rgba[1] = 240
   rgba[2] = 240
   return rgba
+}
+
+/**
+ * Write the welcome wordmark into a one-entry asar, like the desktop shell ships it.
+ * @param {string} appDir - fake install directory.
+ * @param {number} shape - artwork variant, standing in for a DSH release.
+ */
+function writeFakeArchive(appDir, shape) {
+  const svg = Buffer.from(
+    '<svg><style>:root{--dsw-alias-label-primary:#0f1115}</style>' +
+      '<path d="M1 1h2v2H1z" fill="var(--dsw-alias-label-primary)"/>' +
+      `<g clip-path="url(#c)"><path d="M${shape + 2} 3h2v2H${shape + 2}z" fill="var(--dsw-alias-label-primary)"/></g></svg>`,
+  )
+  const header = JSON.stringify({ files: { renderer: { files: { assets: { files: { 'welcome-brand.svg': { size: svg.length, offset: '0' } } } } } } })
+  const headerSize = Buffer.byteLength(header)
+  const prefix = Buffer.alloc(16)
+  prefix.writeUInt32LE(4, 0)
+  prefix.writeUInt32LE(headerSize + 8, 4)
+  prefix.writeUInt32LE(headerSize + 4, 8)
+  prefix.writeUInt32LE(headerSize, 12)
+  writeFileSync(join(appDir, 'resources', 'app.asar'), Buffer.concat([prefix, Buffer.from(header), svg]))
+}
+
+/**
+ * Write the raster icons of a fake install; a different `shape` gives different artwork.
+ * @param {string} appDir - fake install directory.
+ * @param {number} shape - artwork variant (1 or 2).
+ */
+function writeFakeIcons(appDir, shape) {
+  mkdirSync(join(appDir, 'resources'), { recursive: true })
+  const artwork = (width, height) => {
+    const rgba = Buffer.alloc(width * height * 4)
+    for (let i = 1; i < width * height; i++) {
+      rgba[i * 4] = 20
+      rgba[i * 4 + 1] = 24
+      rgba[i * 4 + 2] = 32
+      rgba[i * 4 + 3] = 255
+    }
+    rgba[0] = 240
+    rgba[1] = 240
+    rgba[2] = 240
+    rgba[3] = 255
+    return rgba
+  }
+  const frames = (shape === 1 ? [16, 32] : [20, 40]).map((size) => ({
+    width: size,
+    height: size,
+    png: encodePng({ width: size, height: size, rgba: artwork(size, size) }),
+  }))
+  writeFileSync(join(appDir, 'resources', 'tray.ico'), encodeIco(frames))
+  const side = shape === 1 ? 8 : 10
+  writeFileSync(join(appDir, 'resources', 'icon.png'), encodePng({ width: side, height: side, rgba: artwork(side, side) }))
+}
+
+/** @param {string} appDir - fake install directory. @param {number} shape - artwork variant. */
+function writeFakeDesktop(appDir, shape) {
+  writeFakeIcons(appDir, shape)
+  writeFakeArchive(appDir, shape)
 }
 
 test('png survives an encode/decode round trip', () => {
@@ -103,6 +161,47 @@ test('welcome mark keeps its byte length and repaints only the whale', () => {
 test('welcome mark refuses artwork without the expected whale group', () => {
   const svg = Buffer.from('<svg><path d="M0 0h1v1H0z" fill="#000"/></svg>')
   assert.throws(() => paintWelcomeMark(svg, parseColor('#4d6bfe')), /whale fill not found/)
+})
+
+test('a DSH update that replaces the artwork is seen as unpatched and repaired', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'whale-desktop-'))
+  try {
+    const appDir = join(dir, 'app')
+    writeFakeDesktop(appDir, 1)
+    assert.equal(patchDesktopAssets({ appDir, color: '#4d6bfe', log: () => {} }).welcome, 'patched')
+    assert.equal(desktopStatus(appDir).installed, true)
+
+    // The updater swaps in new artwork; our state directory is still there.
+    writeFakeDesktop(appDir, 2)
+    assert.equal(desktopStatus(appDir).installed, false, 'a new vendor icon is not our patch')
+    assert.equal(existsSync(join(appDir, 'resources', '.dsh-whale-blue', 'state.json')), true)
+
+    assert.equal(patchDesktopAssets({ appDir, color: '#4d6bfe', log: () => {} }).welcome, 'patched')
+    assert.equal(desktopStatus(appDir).installed, true, 'the next start repairs the new artwork')
+    const backupTray = readFileSync(join(appDir, 'resources', '.dsh-whale-blue', 'backup', 'tray.ico'))
+    assert.deepEqual(decodeIco(backupTray).map((frame) => frame.width), [20, 40], 'the backup is retaken from the new version')
+    const tray = readFileSync(join(appDir, 'resources', 'tray.ico'))
+    assert.ok(tray.equals(recolorIcon(backupTray, parseColor('#4d6bfe'))))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a welcome mark that could not be written is retried at the next start', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'whale-desktop-'))
+  try {
+    const appDir = join(dir, 'app')
+    writeFakeIcons(appDir, 1)
+    const first = patchDesktopAssets({ appDir, color: '#4d6bfe', log: () => {} })
+    assert.equal(first.welcome, 'failed')
+    assert.equal(desktopStatus(appDir).installed, false, 'icons alone do not make a complete patch')
+
+    writeFakeArchive(appDir, 1)
+    assert.equal(patchDesktopAssets({ appDir, color: '#4d6bfe', log: () => {} }).welcome, 'patched')
+    assert.equal(desktopStatus(appDir).installed, true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('ico round trips every frame and can be recolored', () => {

@@ -179,7 +179,7 @@ dsh-whale-blue install|restore|status [options]
 - **Preview icons**: the two cubes draw the same whale SVG, so the recoloring rule would paint the "default" preview blue too. Those SVGs are marked `data-dsh-wb-icon` and the rule is `svg[viewBox="…"]:not([data-dsh-wb-icon]) path`.
 - **Electron gotcha**: inside the desktop shell, `node:fs` is wrapped by the asar layer, and `open('app.asar', 'r+')` is read as "open an entry of that archive" → `ENOENT,  not found in …app.asar`. `lib/asar.mjs` therefore switches to `original-fs` when it detects `process.versions.electron`, so a running DSH can patch the welcome mark too.
 
-Backups live in `<install>\resources\.dsh-whale-blue\`. After a DSH update the tool notices the assets no longer match its own output and retakes the backups.
+Backups live in `<install>\resources\.dsh-whale-blue\`. A DSH update replaces `resources/` wholesale — artwork, welcome entry and that backup directory — and since `1.5.0` "is it synced?" compares the files on disk with the exact bytes the last patch would have written (the pristine backup recolored to `state.color`, the repainted pristine wordmark) instead of merely "differs from the backup". The old check reported a freshly updated DSH as synced, because the new version's black icons also differ from the old backup, and the boot self-check then never re-applied. With the checkbox on, the next start retakes the backups from the new artwork and patches it again; the tray and window icons are read at startup, so one more restart shows the blue.
 
 ### How it becomes an installable bundle
 

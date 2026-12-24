@@ -296,6 +296,15 @@ window.__ModuleLoader__.load({
       }, [target])
 
       const currentVersion = state?.version ?? (check?.current ?? '')
+      const pendingVersion = state !== null && typeof state.pendingRestart === 'string' ? state.pendingRestart : null
+      // Once the files on disk change, the page may swap this module for the
+      // new release's copy and lose the local notice — the host's snapshot
+      // still answers pendingRestart until the DSH restart.
+      const updateText = updateNotice.text !== ''
+        ? updateNotice.text
+        : pendingVersion !== null
+          ? `已更新到 v${pendingVersion}，重启 DSH 后生效。`
+          : ''
       const latestVersion = check?.phase === 'done' ? check.latest : null
       const foundNewer = latestVersion !== null && currentVersion !== '' && newerVersion(latestVersion, currentVersion)
       const checkText = (() => {
@@ -444,7 +453,7 @@ window.__ModuleLoader__.load({
               updating ? '更新中…' : '更新到该版本',
             ),
           ),
-          h('div', { className: 'dsh-wb-hint', 'data-error': String(updateNotice.error), role: 'status' }, updateNotice.text),
+          h('div', { className: 'dsh-wb-hint', 'data-error': String(updateNotice.error), role: 'status' }, updateText),
         ),
       )
     }

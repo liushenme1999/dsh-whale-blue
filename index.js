@@ -143,8 +143,15 @@ export function apply(ctx, raw) {
   /** Why the last write to `cordis.patch.yml` failed, if it did. */
   let storeError
 
+  /**
+   * A version installed during this process's lifetime: the files on disk are
+   * already the new release, the loaded host module is still the old one, and
+   * the page may have swapped its client half already — so the state route
+   * reports it and the form can say "restart to finish".
+   */
+  let pendingRestart = null
   /** @returns {any} what the colour form sees. */
-  const snapshot = () => ({ ...state, version: VERSION, install: INSTALL_MODE, desktopApplied: desktopApplied(), patchFile, warning: lastWarning, storeError })
+  const snapshot = () => ({ ...state, version: VERSION, pendingRestart, install: INSTALL_MODE, desktopApplied: desktopApplied(), patchFile, warning: lastWarning, storeError })
 
   /**
    * Apply the shell patch and remember a partial failure.
@@ -336,7 +343,17 @@ export function apply(ctx, raw) {
       if (pm === undefined || typeof pm.runPnpm !== 'function') return json(res, 500, { error: '没找到 DSH 的插件管理器，没法自动更新' })
       const found = await readVersions()
       if (!Object.hasOwn(found.tags, wanted)) return json(res, 404, { error: `GitHub 上没有 v${wanted} 这个版本` })
-      if (wanted === VERSION) return json(res, 200, { ok: true, version: VERSION, unchanged: true })
+      /** What `<profile>/node_modules/dsh-whale-blue` holds right now — after an update this can differ from {@link VERSION} until the restart. */
+      const diskVersion = () => {
+        try {
+          return JSON.parse(readFileSync(join(dirname(patchFile), 'node_modules', 'dsh-whale-blue', 'package.json'), 'utf8')).version
+        } catch {
+          return undefined
+        }
+      }
+      if (pendingRestart === null && wanted === VERSION && diskVersion() === wanted) {
+        return json(res, 200, { ok: true, version: VERSION, unchanged: true })
+      }
       const spec = installSpec(wanted)
       log(`updating ${VERSION} -> ${wanted} with ${spec}`)
       let result
@@ -350,19 +367,13 @@ export function apply(ctx, raw) {
         return json(res, 502, { error: `更新失败：pnpm 退出码 ${String(result?.exitCode)}`, detail: output.slice(-1500) })
       }
       // Check what actually landed on disk, not just pnpm's exit code.
-      let installed
-      if (patchFile !== null) {
-        try {
-          installed = JSON.parse(readFileSync(join(dirname(patchFile), 'node_modules', 'dsh-whale-blue', 'package.json'), 'utf8')).version
-        } catch {
-          // reported below
-        }
-      }
+      const installed = diskVersion()
       if (installed !== wanted) {
         return json(res, 502, { error: `pnpm 结束了，但装上的版本是 ${installed ?? '未知'}，不是 ${wanted}`, detail: output.slice(-1500) })
       }
       log(`updated to ${wanted}; restart DSH to load it`)
-      return json(res, 200, { ok: true, version: wanted, previous: VERSION, restart: true })
+      pendingRestart = wanted === VERSION ? null : wanted
+      return json(res, 200, { ok: true, version: wanted, previous: VERSION, restart: wanted !== VERSION })
     } catch (error) {
       return json(res, 500, { error: message(error) })
     } finally {

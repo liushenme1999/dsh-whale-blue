@@ -26,6 +26,8 @@ window.__ModuleLoader__.load({
     const h = React.createElement
 
     const API = '/dsh-whale-blue/state'
+    const UPDATES_API = '/dsh-whale-blue/updates'
+    const UPDATE_API = '/dsh-whale-blue/update'
     const SHEET_ID = 'dsh-whale-blue-live'
     const FORM_CSS_ID = 'dsh-whale-blue-form-css'
     const WHALE_PATH =
@@ -74,6 +76,24 @@ window.__ModuleLoader__.load({
 .dsh-wb-sync input { margin: 0; accent-color: var(--dsw-alias-brand-primary, #4d6bfe); }
 .dsh-wb-hint { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, #61666b); min-height: 18px; }
 .dsh-wb-hint[data-error="true"] { color: #c2410c; }
+.dsh-wb-update { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 16px; border-top: .5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25)); }
+.dsh-wb-versionline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary, #61666b); }
+.dsh-wb-latest[data-new="true"] { color: var(--dsw-alias-brand-primary, #4d6bfe); }
+.dsh-wb-btn {
+  font: inherit; font-size: 13px; line-height: 20px; padding: 4px 12px; border-radius: var(--dsw-radius-xl, 12px);
+  border: .5px solid var(--dsw-alias-border-l4, rgba(128,128,128,.35)); background: none; cursor: pointer;
+  color: var(--dsw-alias-label-primary, #0f1115);
+}
+.dsh-wb-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.08)); }
+.dsh-wb-btn:disabled { opacity: .5; cursor: default; }
+.dsh-wb-btn[data-primary="true"] { background: var(--dsw-alias-brand-primary, #4d6bfe); border-color: transparent; color: #fff; }
+.dsh-wb-btn[data-primary="true"]:hover:not(:disabled) { background: var(--dsw-alias-brand-primary, #4d6bfe); opacity: .88; }
+.dsh-wb-btn:focus-visible, .dsh-wb-input:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #4d6bfe); outline-offset: 2px; }
+.dsh-wb-input {
+  width: 96px; font: inherit; font-size: 13px; line-height: 20px; padding: 4px 10px;
+  border-radius: var(--dsw-radius-xl, 12px); border: .5px solid var(--dsw-alias-border-l4, rgba(128,128,128,.35));
+  background: none; color: var(--dsw-alias-label-primary, #0f1115);
+}
     `
 
     /** @param {string} color - `#rgb` or `#rrggbb`. @returns {boolean} */
@@ -85,6 +105,20 @@ window.__ModuleLoader__.load({
     function fullHex(color) {
       if (!validColor(color) || color.length !== 4) return color
       return `#${[...color.slice(1)].map((digit) => digit + digit).join('')}`
+    }
+
+    /**
+     * @param {string} candidate - a release version like `1.6.0`.
+     * @param {string} current - the running version.
+     * @returns {boolean} whether `candidate` is strictly newer.
+     */
+    function newerVersion(candidate, current) {
+      const a = String(candidate).split('.').map(Number)
+      const b = String(current).split('.').map(Number)
+      for (let index = 0; index < 3; index++) {
+        if ((a[index] ?? 0) !== (b[index] ?? 0)) return (a[index] ?? 0) > (b[index] ?? 0)
+      }
+      return false
     }
 
     /**
@@ -159,6 +193,10 @@ window.__ModuleLoader__.load({
       const [notice, setNotice] = React.useState('')
       const [drafts, setDrafts] = React.useState({ light: null, dark: null })
       const latest = React.useRef(null)
+      const [check, setCheck] = React.useState(null)
+      const [target, setTarget] = React.useState('')
+      const [updating, setUpdating] = React.useState(false)
+      const [updateNotice, setUpdateNotice] = React.useState({ text: '', error: false })
 
       const adopt = React.useCallback((next) => {
         latest.current = next
@@ -214,6 +252,60 @@ window.__ModuleLoader__.load({
         }
         save({ [key]: value, enabled: true })
       }, [save])
+
+      /** Ask GitHub which release tags exist and how they compare with the running version. */
+      const checkUpdate = React.useCallback(async () => {
+        setCheck({ phase: 'checking' })
+        try {
+          const response = await fetch(UPDATES_API, { headers: { accept: 'application/json' }, cache: 'no-store' })
+          const body = await response.json().catch(() => ({}))
+          if (!response.ok || typeof body.error === 'string') throw new Error(body.error ?? `HTTP ${response.status}`)
+          setCheck({ phase: 'done', ...body })
+          setTarget((current) => (current === '' && typeof body.latest === 'string' ? body.latest : current))
+        } catch (error) {
+          setCheck({ phase: 'error', error: message(error) })
+        }
+      }, [])
+
+      /** Install the version typed (or picked from the list) above. */
+      const applyUpdate = React.useCallback(async () => {
+        const wanted = target.trim().replace(/^v/i, '')
+        if (!/^\d+\.\d+\.\d+$/.test(wanted)) {
+          setUpdateNotice({ text: '版本号要写成 1.6.0 这样', error: true })
+          return
+        }
+        setUpdating(true)
+        setUpdateNotice({ text: `正在更新到 v${wanted}…（pnpm 要拉取 GitHub，可能要十几秒）`, error: false })
+        try {
+          const response = await fetch(UPDATE_API, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-dsh-whale-blue': '1' },
+            body: JSON.stringify({ version: wanted }),
+          })
+          const body = await response.json().catch(() => ({}))
+          if (!response.ok || body.ok !== true) throw new Error(body.error ?? `HTTP ${response.status}`)
+          setUpdateNotice({
+            text: body.unchanged ? `现在就是 v${body.version}` : `已更新到 v${body.version}，重启 DSH 后生效。`,
+            error: false,
+          })
+        } catch (error) {
+          setUpdateNotice({ text: message(error), error: true })
+        } finally {
+          setUpdating(false)
+        }
+      }, [target])
+
+      const currentVersion = state?.version ?? (check?.current ?? '')
+      const latestVersion = check?.phase === 'done' ? check.latest : null
+      const foundNewer = latestVersion !== null && currentVersion !== '' && newerVersion(latestVersion, currentVersion)
+      const checkText = (() => {
+        if (check === null) return '还没检查过'
+        if (check.phase === 'checking') return '正在检查…'
+        if (check.phase === 'error') return check.error
+        if (check.latest === null) return 'GitHub 上还没有版本标签'
+        return foundNewer ? `发现新版本 v${check.latest}` : `已是最新版本（v${check.latest}）`
+      })()
+      const availableVersions = check?.phase === 'done' && Array.isArray(check.versions) ? check.versions : []
 
       const hint = (() => {
         if (state !== null && typeof state.storeError === 'string') {
@@ -298,6 +390,62 @@ window.__ModuleLoader__.load({
           h('span', null, '同步托盘图标和欢迎页图标'),
         ),
         h('div', { className: 'dsh-wb-hint', 'data-error': String(hint.error), role: 'status' }, hint.text),
+        h(
+          'div',
+          { className: 'dsh-wb-update', 'data-whale-update': '' },
+          h('div', { className: 'dsh-wb-title' }, '版本更新'),
+          h(
+            'div',
+            { className: 'dsh-wb-versionline' },
+            h('span', null, `当前版本 v${currentVersion || '…'}`),
+            h('span', { className: 'dsh-wb-latest', 'data-new': String(foundNewer), 'aria-live': 'polite' }, checkText),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dsh-wb-btn',
+                'data-wb-action': 'check-update',
+                disabled: check?.phase === 'checking' || updating,
+                onClick: checkUpdate,
+              },
+              check?.phase === 'checking' ? '检查中…' : '检查更新',
+            ),
+          ),
+          h(
+            'div',
+            { className: 'dsh-wb-row' },
+            h('input', {
+              type: 'text',
+              className: 'dsh-wb-input',
+              'data-wb-version': '',
+              list: 'dsh-wb-versions',
+              placeholder: '版本号，如 1.6.0',
+              'aria-label': '要更新到的版本',
+              spellCheck: false,
+              value: target,
+              onChange: (event) => setTarget(event.target.value),
+              onKeyDown: (event) => {
+                if (event.key !== 'Enter') return
+                event.preventDefault()
+                applyUpdate()
+              },
+            }),
+            h('datalist', { id: 'dsh-wb-versions' }, ...availableVersions.map((version) => h('option', { key: version, value: version }))),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dsh-wb-btn',
+                'data-primary': 'true',
+                'data-wb-action': 'apply-update',
+                disabled: updating || state === null,
+                onClick: applyUpdate,
+              },
+              updating ? '更新中…' : '更新到该版本',
+            ),
+          ),
+          h('div', { className: 'dsh-wb-hint', 'data-error': String(updateNotice.error), role: 'status' }, updateNotice.text),
+        ),
       )
     }
 

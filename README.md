@@ -137,6 +137,17 @@ node bin/cli.mjs install --no-desktop
 
 > 命令行装的那份（`local/whale-blue`）不会出现在插件页面里——插件页面列的是 profile 的组合包，命令行装的只是一行文件路径。所以它把**同一组选项**放在 **设置 → 通用设置 → 外观** 下面，行为、写盘位置都一样。
 
+### 检查更新 / 更新到指定版本
+
+配色项下面还有一块「版本更新」（1.6.0 起）：
+
+- **当前版本 vX.Y.Z** 旁边是 **检查更新**：向 GitHub 读这个仓库的发布标签（`v1.6.0` 这种 Git 标签），告诉你「已是最新版本」还是「发现新版本 vX」。
+- 下面的输入框填版本号（检查过之后可以从列表里选），点 **更新到该版本**：插件在当前 profile 里跑 pnpm，把这份组合包换成那个标签对应的版本（`github:liushenme1999/dsh-whale-blue#vX.Y.Z`）。装完**重启 DSH** 才会运行新代码，卡片里的版本号也跟着变。
+- 可以升到更新的版本，也能退回旧标签（比如 `1.4.1`）。只有打了 `vX.Y.Z` 标签的版本才会出现在列表里：从 `1.3.0` 起（第一个能当组合包装的版本）。
+- 需要能连上 GitHub。检查用的是 `info/refs` 的普通 GET，不占 GitHub API 的限额。
+- 命令行装的 `local/whale-blue` 副本没有包管理器依赖，更新按钮对它不生效（会提示去仓库 `git pull` 再跑 `install.cmd`）。
+- 更新失败（网络、标签不存在、pnpm 报错）会在按钮下面显示原因；失败不会丢你已保存的配色。
+
 ---
 
 ## 换图标：Windows 快捷方式 / 任务栏，macOS App 图标
@@ -425,6 +436,7 @@ lib/css.mjs        那条鲸鱼样式表
 lib/row.mjs        cordis.patch.yml 里那个标记块的读写（插入行 / 覆盖行两种形状）
 bin/cli.mjs        命令行：install / restore / status
 lib/desktop.mjs    桌面外壳补丁（图标、欢迎页、备份、状态）
+lib/update.mjs     版本更新：读 GitHub 的发布标签、拼出要装的 pnpm 规格
 lib/profile.mjs    profile 插件包的安装与卸载（并拒绝和组合包重复装）
 lib/asar.mjs       asar 头部解析 + 原地改写（Electron 里走 original-fs）
 lib/png.mjs        8 位 PNG 编解码

@@ -24,10 +24,23 @@ import { fileURLToPath } from 'node:url'
 import { COLOR, DEFAULT_DARK, DEFAULT_LIGHT, normalizeColor, whaleCss } from './lib/css.mjs'
 import { desktopStatus, patchDesktopAssets, resolveAppDir, restoreDesktopAssets } from './lib/desktop.mjs'
 import { locatePatchFile, readRowBlock, replaceRowBlock } from './lib/row.mjs'
+import { installSpec, normalizeVersion, readVersions } from './lib/update.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const MODULE_URL = import.meta.url
 const STATE_ROUTE = '/dsh-whale-blue/state'
+/** `GET` → release tags on GitHub; the check behind the 检查更新 button. */
+const UPDATES_ROUTE = '/dsh-whale-blue/updates'
+/** `POST { version }` → installs that release tag with the profile's pnpm. */
+const UPDATE_ROUTE = '/dsh-whale-blue/update'
+/** This copy's manifest, read once when the module loads: the version this process runs. */
+const VERSION = (() => {
+  try {
+    return JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8')).version ?? '0.0.0'
+  } catch {
+    return '0.0.0'
+  }
+})()
 /**
  * How this copy was installed: the Plugins page installs it as a profile bundle
  * under `<profile>/node_modules`, while the CLI copies it to
@@ -131,7 +144,7 @@ export function apply(ctx, raw) {
   let storeError
 
   /** @returns {any} what the colour form sees. */
-  const snapshot = () => ({ ...state, install: INSTALL_MODE, desktopApplied: desktopApplied(), patchFile, warning: lastWarning, storeError })
+  const snapshot = () => ({ ...state, version: VERSION, install: INSTALL_MODE, desktopApplied: desktopApplied(), patchFile, warning: lastWarning, storeError })
 
   /**
    * Apply the shell patch and remember a partial failure.
@@ -285,8 +298,90 @@ export function apply(ctx, raw) {
   }
 
   const dispose = ctx.webServer.register({ kind: 'exact', path: STATE_ROUTE, handler })
-  if (typeof ctx.effect === 'function') ctx.effect(() => dispose)
-  else if (typeof ctx.on === 'function') ctx.on('dispose', dispose)
+
+  /** @param {any} res - response. @param {number} status - HTTP status. @param {any} body - JSON payload. */
+  const json = (res, status, body) => {
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    res.end(JSON.stringify(body))
+  }
+
+  // "检查更新": ask GitHub for the release tags (v1.6.0 …), freshest answer every time.
+  const checkUpdates = async (req, res) => {
+    if (req.method !== 'GET') return json(res, 405, { error: 'method not allowed' })
+    try {
+      const found = await readVersions()
+      json(res, 200, { current: VERSION, ...found, checkedAt: new Date().toISOString() })
+    } catch (error) {
+      json(res, 502, { current: VERSION, error: `检查更新失败：${message(error)}` })
+    }
+  }
+
+  /** One update at a time: pnpm rewrites the profile's node_modules. */
+  let updating = false
+  // "更新到指定版本": install that release tag with the profile's own pnpm,
+  // through the running plugin manager, so timeout and process settings match.
+  const installVersion = async (req, res) => {
+    if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' })
+    if (req.headers['x-dsh-whale-blue'] !== '1') return json(res, 403, { error: 'missing x-dsh-whale-blue header' })
+    if (updating) return json(res, 409, { error: '已经有一次更新在进行中，请稍候' })
+    updating = true
+    try {
+      const body = await readJson(req)
+      const wanted = normalizeVersion(body?.version)
+      if (!/^\d+\.\d+\.\d+$/.test(wanted)) return json(res, 400, { error: '版本号要写成 1.6.0 这样' })
+      if (INSTALL_MODE !== 'bundle') {
+        return json(res, 409, { error: '这份是命令行装的副本（local/whale-blue），没有包管理器依赖，没法一键更新；到仓库里 git pull 后再跑一次 install.cmd' })
+      }
+      const pm = typeof ctx.get === 'function' ? ctx.get('pluginManager') : undefined
+      if (pm === undefined || typeof pm.runPnpm !== 'function') return json(res, 500, { error: '没找到 DSH 的插件管理器，没法自动更新' })
+      const found = await readVersions()
+      if (!Object.hasOwn(found.tags, wanted)) return json(res, 404, { error: `GitHub 上没有 v${wanted} 这个版本` })
+      if (wanted === VERSION) return json(res, 200, { ok: true, version: VERSION, unchanged: true })
+      const spec = installSpec(wanted)
+      log(`updating ${VERSION} -> ${wanted} with ${spec}`)
+      let result
+      try {
+        result = await pm.runPnpm(['add', spec], undefined, undefined, { name: 'dsh-whale-blue', version: wanted })
+      } catch (error) {
+        return json(res, 500, { error: `更新失败：${message(error)}` })
+      }
+      const output = typeof result?.output === 'string' ? result.output : ''
+      if (result?.exitCode !== 0 || result?.timedOut === true) {
+        return json(res, 502, { error: `更新失败：pnpm 退出码 ${String(result?.exitCode)}`, detail: output.slice(-1500) })
+      }
+      // Check what actually landed on disk, not just pnpm's exit code.
+      let installed
+      if (patchFile !== null) {
+        try {
+          installed = JSON.parse(readFileSync(join(dirname(patchFile), 'node_modules', 'dsh-whale-blue', 'package.json'), 'utf8')).version
+        } catch {
+          // reported below
+        }
+      }
+      if (installed !== wanted) {
+        return json(res, 502, { error: `pnpm 结束了，但装上的版本是 ${installed ?? '未知'}，不是 ${wanted}`, detail: output.slice(-1500) })
+      }
+      log(`updated to ${wanted}; restart DSH to load it`)
+      return json(res, 200, { ok: true, version: wanted, previous: VERSION, restart: true })
+    } catch (error) {
+      return json(res, 500, { error: message(error) })
+    } finally {
+      updating = false
+    }
+  }
+
+  const disposers = [
+    dispose,
+    ctx.webServer.register({ kind: 'exact', path: UPDATES_ROUTE, handler: checkUpdates }),
+    ctx.webServer.register({ kind: 'exact', path: UPDATE_ROUTE, handler: installVersion }),
+  ]
+  const disposeAll = () => {
+    for (const entry of disposers) {
+      if (typeof entry === 'function') entry()
+    }
+  }
+  if (typeof ctx.effect === 'function') ctx.effect(() => disposeAll)
+  else if (typeof ctx.on === 'function') ctx.on('dispose', disposeAll)
 
   log(`enabled=${String(state.enabled)} light=${state.light} desktop=${String(state.desktop)} state=${patchFile ?? '(not persisted)'}`)
 }

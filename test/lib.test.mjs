@@ -12,6 +12,7 @@ import { decodePng, encodePng } from '../lib/png.mjs'
 import { hasPluginRow, installPluginRow, pluginDir, readPluginRow, removePluginRow, selectsBundle } from '../lib/profile.mjs'
 import { locatePatchFile, readRowBlock, replaceRowBlock, stripRowBlock } from '../lib/row.mjs'
 import { parseColor, recolorRgba } from '../lib/recolor.mjs'
+import { compareVersions, installSpec, normalizeVersion, parseRefs, readVersions } from '../lib/update.mjs'
 
 /** @returns {Buffer} a small deterministic RGBA image. */
 function sampleImage(width = 4, height = 3) {
@@ -124,6 +125,43 @@ test('the browser half survives being executed twice in one page scope', () => {
   vm.runInContext(source, context)
   vm.runInContext(source, context)
   assert.deepEqual(ids, ['dsh-whale-blue', 'dsh-whale-blue'])
+})
+
+test('release tags are read from the GitHub ref advertisement', () => {
+  const sha = (digit) => String(digit).repeat(40)
+  const text = [
+    '001e# service=git-upload-pack',
+    `015a${sha(1)} HEAD\u0000multi_ack thin-pack`,
+    `003d${sha(1)} refs/heads/main`,
+    `003e${sha(2)} refs/tags/v1.4.0`,
+    `0040${sha(3)} refs/tags/v1.10.0`,
+    `0045${sha(4)} refs/tags/v1.10.0^{}`,
+    `0042${sha(5)} refs/tags/v2.0.0-rc.1`,
+    `0040${sha(6)} refs/tags/not-a-release`,
+    `0040${sha(7)} refs/heads/feature/v9.9.9`,
+  ].join('\n')
+  const parsed = parseRefs(text)
+  assert.deepEqual(parsed.versions, ['1.10.0', '1.4.0'], 'numeric order, only x.y.z tags')
+  assert.equal(parsed.head, sha(1))
+  assert.equal(parsed.tags['1.10.0'], sha(4), 'an annotated tag resolves to its peeled commit')
+  assert.equal(parsed.tags['1.4.0'], sha(2))
+  assert.equal(parsed.tags['2.0.0-rc.1'], undefined)
+
+  assert.ok(compareVersions('1.10.0', '1.9.9') > 0)
+  assert.equal(compareVersions('1.5.0', '1.5.0'), 0)
+  assert.equal(normalizeVersion(' v1.6.0 '), '1.6.0')
+  assert.equal(installSpec(normalizeVersion('v1.6.0')), 'github:liushenme1999/dsh-whale-blue#v1.6.0')
+})
+
+test('readVersions reports the newest release and refuses a failed answer', async () => {
+  const answer = async () => ({ ok: true, status: 200, text: async () => `0040${'a'.repeat(40)} refs/tags/v1.5.0\n` })
+  const found = await readVersions({ fetchImpl: answer })
+  assert.equal(found.latest, '1.5.0')
+  assert.deepEqual(found.versions, ['1.5.0'])
+  await assert.rejects(
+    () => readVersions({ fetchImpl: async () => ({ ok: false, status: 429, text: async () => '' }) }),
+    /HTTP 429/,
+  )
 })
 
 test('recolor maps dark pixels and leaves light ones alone', () => {

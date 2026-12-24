@@ -144,7 +144,7 @@ node bin/cli.mjs install --no-desktop
 - **当前版本 vX.Y.Z** 旁边是 **检查更新**：向 GitHub 读这个仓库的发布标签（`v1.6.0` 这种 Git 标签），告诉你「已是最新版本」还是「发现新版本 vX」。
 - 下面的输入框填版本号（检查过之后可以从列表里选），点 **更新到该版本**：插件在当前 profile 里跑 pnpm，把这份组合包换成那个标签对应的版本（`github:liushenme1999/dsh-whale-blue#vX.Y.Z`）。装完**重启 DSH** 才会运行新代码，卡片里的版本号也跟着变。
 - 可以升到更新的版本，也能退回旧标签（比如 `1.4.1`）。只有打了 `vX.Y.Z` 标签的版本才会出现在列表里：从 `1.3.0` 起（第一个能当组合包装的版本）。
-- 需要能连上 GitHub。检查用的是 `info/refs` 的普通 GET，不占 GitHub API 的限额。
+- 需要能连上 GitHub。检查先跑 `git ls-remote --tags`（和 pnpm 克隆同一条链路，会走你配的 git 代理），不行再退回 GitHub 的 `info/refs` 普通 GET，不占 API 限额。
 - 命令行装的 `local/whale-blue` 副本没有包管理器依赖，更新按钮对它不生效（会提示去仓库 `git pull` 再跑 `install.cmd`）。
 - 更新失败（网络、标签不存在、pnpm 报错）会在按钮下面显示原因；失败不会丢你已保存的配色。
 

@@ -155,13 +155,26 @@ test('release tags are read from the GitHub ref advertisement', () => {
 
 test('readVersions reports the newest release and refuses a failed answer', async () => {
   const answer = async () => ({ ok: true, status: 200, text: async () => `0040${'a'.repeat(40)} refs/tags/v1.5.0\n` })
-  const found = await readVersions({ fetchImpl: answer })
+  const noGit = async () => { throw new Error('git is not on PATH') }
+  const found = await readVersions({ listTags: noGit, fetchImpl: answer })
   assert.equal(found.latest, '1.5.0')
   assert.deepEqual(found.versions, ['1.5.0'])
   await assert.rejects(
-    () => readVersions({ fetchImpl: async () => ({ ok: false, status: 429, text: async () => '' }) }),
+    () => readVersions({ listTags: noGit, fetchImpl: async () => ({ ok: false, status: 429, text: async () => '' }) }),
     /HTTP 429/,
   )
+  await assert.rejects(
+    () => readVersions({ listTags: noGit, fetchImpl: async () => { throw new Error('fetch failed') } }),
+    /读不到 GitHub 上的版本/,
+  )
+
+  // git ls-remote prints `<sha>\t<ref>`: that answer is used without any HTTP.
+  const fromGit = await readVersions({
+    listTags: async () => `${'b'.repeat(40)}\trefs/tags/v1.6.0\n`,
+    fetchImpl: async () => { throw new Error('should not be called') },
+  })
+  assert.equal(fromGit.latest, '1.6.0')
+  assert.equal(fromGit.tags['1.6.0'], 'b'.repeat(40))
 })
 
 test('recolor maps dark pixels and leaves light ones alone', () => {

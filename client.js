@@ -312,7 +312,9 @@ window.__ModuleLoader__.load({
         if (check.phase === 'checking') return '正在检查…'
         if (check.phase === 'error') return check.error
         if (check.latest === null) return 'GitHub 上还没有版本标签'
-        return foundNewer ? `发现新版本 v${check.latest}` : `已是最新版本（v${check.latest}）`
+        if (foundNewer) return `发现新版本 v${check.latest}`
+        if (currentVersion !== '' && newerVersion(currentVersion, check.latest)) return `GitHub 上最新的标签是 v${check.latest}（当前版本更新）`
+        return `已是最新版本（v${check.latest}）`
       })()
       const availableVersions = check?.phase === 'done' && Array.isArray(check.versions) ? check.versions : []
 

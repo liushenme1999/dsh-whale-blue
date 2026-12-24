@@ -100,7 +100,7 @@ Below the colours, from 1.6.0, the form has a 「版本更新」 block:
 - **检查更新**, next to the running `当前版本 vX.Y.Z`, reads this repository's release tags from GitHub (plain git tags such as `v1.6.0`) and answers either 「已是最新版本」 or 「发现新版本 vX」.
 - Type a version in the field (after a check the known ones are offered as a list) and press **更新到该版本**: the plugin runs pnpm in the current profile and swaps the bundle for that tag (`github:liushenme1999/dsh-whale-blue#vX.Y.Z`). The new code starts after a **DSH restart**; the version on the card follows.
 - Newer versions as well as older tags (say `1.4.1`) can be chosen. Only versions tagged `vX.Y.Z` are listed, from `1.3.0` on (the first release that is installable as a bundle).
-- Needs GitHub to be reachable. The check is a plain `info/refs` GET, so it does not use the GitHub API quota.
+- Needs GitHub to be reachable. The check runs `git ls-remote --tags` first (the same transport pnpm uses to clone, so a configured git proxy applies) and falls back to GitHub's plain `info/refs` GET, which does not use the API quota.
 - A command-line copy under `local/whale-blue` has no package-manager dependency; the button refuses it and tells you to `git pull` and re-run `install.cmd`.
 - Failures (network, unknown tag, pnpm error) are shown under the buttons and never touch the saved colours.
 

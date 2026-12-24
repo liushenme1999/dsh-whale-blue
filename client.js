@@ -76,24 +76,42 @@ window.__ModuleLoader__.load({
 .dsh-wb-sync input { margin: 0; accent-color: var(--dsw-alias-brand-primary, #4d6bfe); }
 .dsh-wb-hint { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, #61666b); min-height: 18px; }
 .dsh-wb-hint[data-error="true"] { color: #c2410c; }
-.dsh-wb-update { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 16px; border-top: .5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.25)); }
-.dsh-wb-versionline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary, #61666b); }
-.dsh-wb-latest[data-new="true"] { color: var(--dsw-alias-brand-primary, #4d6bfe); }
+.dsh-wb-update { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; padding-top: 18px; border-top: .5px solid var(--dsw-alias-border-l2, rgba(128,128,128,.2)); }
+.dsh-wb-update-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dsh-wb-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary, #61666b); }
+.dsh-wb-meta-item { display: inline-flex; align-items: center; gap: 6px; }
+.dsh-wb-ver {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px;
+  background: var(--dsw-alias-bg-module-platform, #f5f6f7); color: var(--dsw-alias-label-primary, #0f1115);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; line-height: 22px;
+}
+.dsh-wb-status { display: inline-flex; align-items: center; gap: 6px; }
+.dsh-wb-status::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-label-tertiary, #81858c); }
+.dsh-wb-status[data-tone="new"] { color: var(--dsh-wb-preview, #4d6bfe); }
+.dsh-wb-status[data-tone="new"]::before { background: var(--dsh-wb-preview, #4d6bfe); }
+.dsh-wb-status[data-tone="error"] { color: #c2410c; }
+.dsh-wb-status[data-tone="error"]::before { background: #c2410c; }
+.dsh-wb-update-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dsh-wb-btn {
-  font: inherit; font-size: 13px; line-height: 20px; padding: 4px 12px; border-radius: var(--dsw-radius-xl, 12px);
-  border: .5px solid var(--dsw-alias-border-l4, rgba(128,128,128,.35)); background: none; cursor: pointer;
-  color: var(--dsw-alias-label-primary, #0f1115);
+  display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 12px;
+  border-radius: 12px; border: 1px solid var(--dsw-alias-border-l4, rgba(128,128,128,.3));
+  background: transparent; cursor: pointer; font: inherit; font-size: 13px; line-height: 20px; white-space: nowrap;
+  color: var(--dsw-alias-label-primary, #0f1115); transition: background-color .12s ease, opacity .12s ease;
 }
 .dsh-wb-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.08)); }
-.dsh-wb-btn:disabled { opacity: .5; cursor: default; }
-.dsh-wb-btn[data-primary="true"] { background: var(--dsw-alias-brand-primary, #4d6bfe); border-color: transparent; color: #fff; }
-.dsh-wb-btn[data-primary="true"]:hover:not(:disabled) { background: var(--dsw-alias-brand-primary, #4d6bfe); opacity: .88; }
-.dsh-wb-btn:focus-visible, .dsh-wb-input:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #4d6bfe); outline-offset: 2px; }
+.dsh-wb-btn:active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active, rgba(128,128,128,.14)); }
+.dsh-wb-btn:disabled { opacity: .45; cursor: default; }
+.dsh-wb-btn[data-primary="true"] { background: var(--dsw-alias-brand-primary, #0f1115); border-color: transparent; color: var(--dsw-alias-bg-base, #fff); }
+.dsh-wb-btn[data-primary="true"]:hover:not(:disabled) { background: var(--dsw-alias-brand-primary, #0f1115); opacity: .85; }
+.dsh-wb-btn:focus-visible, .dsh-wb-input:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #0f1115); outline-offset: 2px; }
 .dsh-wb-input {
-  width: 96px; font: inherit; font-size: 13px; line-height: 20px; padding: 4px 10px;
-  border-radius: var(--dsw-radius-xl, 12px); border: .5px solid var(--dsw-alias-border-l4, rgba(128,128,128,.35));
-  background: none; color: var(--dsw-alias-label-primary, #0f1115);
+  box-sizing: border-box; width: 160px; height: 32px; padding: 0 12px;
+  border-radius: 12px; border: 1px solid var(--dsw-alias-border-l4, rgba(128,128,128,.3));
+  background: transparent; color: var(--dsw-alias-label-primary, #0f1115);
+  font: inherit; font-size: 13px; line-height: 20px;
 }
+.dsh-wb-input::placeholder { color: var(--dsw-alias-label-tertiary, #81858c); }
+.dsh-wb-input:focus { outline: none; border-color: var(--dsw-alias-brand-primary, #0f1115); }
     `
 
     /** @param {string} color - `#rgb` or `#rrggbb`. @returns {boolean} */
@@ -307,14 +325,23 @@ window.__ModuleLoader__.load({
           : ''
       const latestVersion = check?.phase === 'done' ? check.latest : null
       const foundNewer = latestVersion !== null && currentVersion !== '' && newerVersion(latestVersion, currentVersion)
-      const checkText = (() => {
+      const statusTone = check === null
+        ? 'idle'
+        : check.phase === 'checking'
+          ? 'busy'
+          : check.phase === 'error'
+            ? 'error'
+            : foundNewer
+              ? 'new'
+              : 'idle'
+      const statusText = (() => {
         if (check === null) return '还没检查过'
         if (check.phase === 'checking') return '正在检查…'
         if (check.phase === 'error') return check.error
         if (check.latest === null) return 'GitHub 上还没有版本标签'
         if (foundNewer) return `发现新版本 v${check.latest}`
-        if (currentVersion !== '' && newerVersion(currentVersion, check.latest)) return `GitHub 上最新的标签是 v${check.latest}（当前版本更新）`
-        return `已是最新版本（v${check.latest}）`
+        if (currentVersion !== '' && newerVersion(currentVersion, check.latest)) return `GitHub 上最新的标签是 v${check.latest}`
+        return '已是最新版本'
       })()
       const availableVersions = check?.phase === 'done' && Array.isArray(check.versions) ? check.versions : []
 
@@ -404,12 +431,10 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'dsh-wb-update', 'data-whale-update': '' },
-          h('div', { className: 'dsh-wb-title' }, '版本更新'),
           h(
             'div',
-            { className: 'dsh-wb-versionline' },
-            h('span', null, `当前版本 v${currentVersion || '…'}`),
-            h('span', { className: 'dsh-wb-latest', 'data-new': String(foundNewer), 'aria-live': 'polite' }, checkText),
+            { className: 'dsh-wb-update-head' },
+            h('div', { className: 'dsh-wb-title' }, '版本更新'),
             h(
               'button',
               {
@@ -424,7 +449,18 @@ window.__ModuleLoader__.load({
           ),
           h(
             'div',
-            { className: 'dsh-wb-row' },
+            { className: 'dsh-wb-meta' },
+            h(
+              'span',
+              { className: 'dsh-wb-meta-item' },
+              '当前版本',
+              h('span', { className: 'dsh-wb-ver' }, currentVersion ? `v${currentVersion}` : '…'),
+            ),
+            h('span', { className: 'dsh-wb-status', 'data-tone': statusTone, 'aria-live': 'polite' }, statusText),
+          ),
+          h(
+            'div',
+            { className: 'dsh-wb-update-form' },
             h('input', {
               type: 'text',
               className: 'dsh-wb-input',
